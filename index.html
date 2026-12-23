@@ -56,7 +56,8 @@ window.addEventListener('unhandledrejection', function(ev) {
     const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
     const h = [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
     const r = await fetch(NET + '/stamp?h=' + h, { cache: 'no-store' });
-    return (await r.json()).s || '';
+    const s = (await r.json()).s;
+    return typeof s === 'string' && /^[\x21-\x7e]+$/.test(s) ? s : '';   // 不是一般字元就當沒拿到，照樣送出打卡
   };
   const netStamp = () => Promise.race([askNet().catch(() => ''), new Promise(ok => setTimeout(() => ok(''), 4000))]);
 
@@ -79,8 +80,9 @@ window.addEventListener('unhandledrejection', function(ev) {
           delete window[cbName];
           const s = document.getElementById('liff_sc');
           if (s) s.parentNode.removeChild(s);
-          if (result.needNet && net === null) { el.textContent = '確認事務所網路…'; send(await netStamp()); return; }
-          if (result.ok) {
+          err.textContent = '';   // 逾時後才收到結果：清掉先前的逾時字樣
+          if (result.needNet === true && net === null) { el.textContent = '確認事務所網路…'; send(await netStamp()); return; }
+          if (result.ok === true) {
             el.textContent = '✅ ' + (result.msg || '完成！');
             setTimeout(() => liff.closeWindow(), 1200);
           } else {
