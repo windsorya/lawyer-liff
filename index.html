@@ -50,6 +50,16 @@ window.addEventListener('unhandledrejection', function(ev) {
   const type   = params.get('type') || 'checkin';
   const token  = liff.getAccessToken();
 
+  // 先問目前是不是事務所網路（punch-net）；問不到就空著，由 GAS 決定，不卡住打卡
+  const NET = 'https://punch-net.lawyerwjv.workers.dev';
+  const askNet = async () => {
+    const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    const h = [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+    const r = await fetch(NET + '/stamp?h=' + h, { cache: 'no-store' });
+    return (await r.json()).s || '';
+  };
+  const netStamp = () => Promise.race([askNet().catch(() => ''), new Promise(ok => setTimeout(() => ok(''), 4000))]);
+
   el.textContent = '取得位置中…';
 
   // Step 3: GPS
@@ -59,42 +69,47 @@ window.addEventListener('unhandledrejection', function(ev) {
       const lng = pos.coords.longitude.toFixed(6);
       el.textContent = '打卡中…';
 
-      // Step 4: JSONP → GAS
-      const cbName = '__liff' + Date.now();
-      let timer;
+      // Step 4: JSONP → GAS。第一次不等網路判斷；系統回 needNet（開關打開時）才補查再送
+      const send = (net) => {
+        const cbName = '__liff' + Date.now() + (net === null ? 'a' : 'b');
+        let timer;
 
-      window[cbName] = function(result) {
-        clearTimeout(timer);
-        delete window[cbName];
-        const s = document.getElementById('liff_sc');
-        if (s) s.parentNode.removeChild(s);
-        if (result.ok) {
-          el.textContent = '✅ ' + (result.msg || '完成！');
-          setTimeout(() => liff.closeWindow(), 1200);
-        } else {
-          el.textContent = '⚠️ ' + (result.msg || '打卡失敗');
-          err.textContent = result.err || '';
-        }
+        window[cbName] = async function(result) {
+          clearTimeout(timer);
+          delete window[cbName];
+          const s = document.getElementById('liff_sc');
+          if (s) s.parentNode.removeChild(s);
+          if (result.needNet && net === null) { el.textContent = '確認事務所網路…'; send(await netStamp()); return; }
+          if (result.ok) {
+            el.textContent = '✅ ' + (result.msg || '完成！');
+            setTimeout(() => liff.closeWindow(), 1200);
+          } else {
+            el.textContent = '⚠️ ' + (result.msg || '打卡失敗');
+            err.textContent = result.err || '';
+          }
+        };
+
+        const sc = document.createElement('script');
+        sc.id  = 'liff_sc';
+        sc.src = GAS + '?action=liff_checkin&type=' + encodeURIComponent(type)
+               + '&lat=' + lat + '&lng=' + lng
+               + '&token=' + encodeURIComponent(token)
+               + (net === null ? '&nv=1' : '&net=' + encodeURIComponent(net))
+               + '&callback=' + cbName;
+        sc.onerror = () => {
+          clearTimeout(timer);
+          el.textContent = '⚠️ 網路錯誤，請重試';
+          err.textContent = 'JSONP script load failed';
+        };
+
+        timer = setTimeout(() => {
+          el.textContent = '⚠️ 逾時，請重試';
+          err.textContent = 'JSONP timeout (15s)';
+        }, 15000);
+
+        document.head.appendChild(sc);
       };
-
-      const sc = document.createElement('script');
-      sc.id  = 'liff_sc';
-      sc.src = GAS + '?action=liff_checkin&type=' + encodeURIComponent(type)
-             + '&lat=' + lat + '&lng=' + lng
-             + '&token=' + encodeURIComponent(token)
-             + '&callback=' + cbName;
-      sc.onerror = () => {
-        clearTimeout(timer);
-        el.textContent = '⚠️ 網路錯誤，請重試';
-        err.textContent = 'JSONP script load failed';
-      };
-
-      timer = setTimeout(() => {
-        el.textContent = '⚠️ 逾時，請重試';
-        err.textContent = 'JSONP timeout (15s)';
-      }, 15000);
-
-      document.head.appendChild(sc);
+      send(null);
     },
     gpsErr => {
       el.textContent = '⚠️ 請允許位置存取後重試';
