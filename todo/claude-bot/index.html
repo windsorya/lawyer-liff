@@ -735,11 +735,6 @@ function renderTasks(m){
   prof.innerHTML = document.querySelector('.logo').outerHTML.replace('class="logo"','');
   prof.appendChild(el('b',null,'Claude Bot')); prof.appendChild(el('small',null,'看 LINE 綠點、讀訊息、擬回覆草稿；不會自己送出'));
   m.appendChild(prof);
-  // 等他決定的事另有一整頁（圖表＋直接選答，#14530）；選項卡一天只貼一題，這裡看得到全部
-  var dl = el('div','list'), da = el('a','item tap'), dx = el('div','tx');
-  da.href = '../decisions/'; da.style.cssText = 'color:inherit;text-decoration:none;border-top:0';
-  dx.appendChild(el('div',null,'等您決定')); dx.appendChild(el('small',null,'全部整成一頁，直接按選項回答'));
-  da.appendChild(dx); da.appendChild(el('span','quiet','打開')); dl.appendChild(da); m.appendChild(dl);
   m.appendChild(el('div','sect','例行任務'));
   var list = el('div','list');
   // ① 巡查：頻率＝時段；點一下展開改時段（每項任務只有一個主角：名稱＋頻率）
